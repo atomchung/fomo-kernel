@@ -63,9 +63,11 @@ class StubSyntheticUser:
 class AgySyntheticUser:
     """Opt-in LLM boundary. It can return an action, never an answer or command."""
 
-    def __init__(self, scenario, *, model="gemini-3.8-flash-high", effort="high"):
+    # The argv names no model: the CLI's own default is always one it serves, and
+    # this boundary only returns an action the scenario declared, so which model
+    # picks it is not evidence.
+    def __init__(self, scenario, *, effort="high"):
         self.scenario = scenario
-        self.model = model
         self.effort = effort
 
     def choose(self, surface):
@@ -81,8 +83,7 @@ class AgySyntheticUser:
         last = ""
         for _ in range(3):
             try:
-                run = subprocess.run([binary, "-p", prompt, "--model", self.model, "--effort", self.effort,
-                                      *AGY_READ_ONLY_ARGS],
+                run = subprocess.run([binary, "-p", prompt, "--effort", self.effort, *AGY_READ_ONLY_ARGS],
                                      capture_output=True, text=True, timeout=280)
             except (OSError, subprocess.TimeoutExpired) as exc:
                 last = str(exc)

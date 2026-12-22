@@ -1037,6 +1037,34 @@ def test_backend_resolution_names_both_routes_and_refuses_an_unknown_one():
         assert "agy" in str(reason) and "anthropic" in str(reason), reason
 
 
+def test_a_retired_agy_default_gives_way_to_a_listed_gemini_of_the_same_tier():
+    listed = ["claude-opus-9-high", "gemini-9-ant-low", "gemini-9-ant-high", "gemini-9-bee-high"]
+    assert J.served_model("gemini-9-bee-high", listed) == "gemini-9-bee-high"
+    assert J.served_model("gemini-8-cat-high", listed) == "gemini-9-ant-high"
+    # Nothing to compare with, or nothing that fits: keep the default and let the call report it.
+    assert J.served_model("gemini-8-cat-high", []) == "gemini-8-cat-high"
+    assert J.served_model("gemini-8-cat-medium", listed) == "gemini-8-cat-medium"
+
+
+def test_only_a_real_run_asks_agy_and_an_explicit_model_is_left_alone():
+    """Injected availability stays offline, and TR_JUDGE_MODEL is never swapped."""
+    original = J.MODEL, J.AGY_PATH, J.agy_models
+    calls = []
+    try:
+        J.AGY_PATH = "/fake/agy"
+        J.agy_models = lambda: calls.append("models") or ["gemini-9-ant-high"]
+        J.MODEL = None
+        assert J.resolve_backend("agy", {"agy": True, "anthropic": False}) == ("agy", J.DEFAULT_MODELS["agy"])
+        assert calls == []
+        assert J.resolve_backend("agy") == ("agy", "gemini-9-ant-high")
+        assert calls == ["models"]
+        J.MODEL = "gemini-8-cat-high"
+        assert J.resolve_backend("agy") == ("agy", "gemini-8-cat-high")
+        assert calls == ["models"]
+    finally:
+        J.MODEL, J.AGY_PATH, J.agy_models = original
+
+
 def test_anthropic_judge_uses_the_resolved_model_for_default_and_override():
     """The main sampler must pass resolve_backend's model, not global MODEL."""
     sent = []

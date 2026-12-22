@@ -20,7 +20,7 @@ Usage:
   python3 evals/judge_episodes.py EP-008          # one episode
   TR_JUDGE_RUNS=5 python3 evals/judge_episodes.py # more votes per verdict
   TR_JUDGE_BACKEND=anthropic python3 evals/judge_episodes.py   # pin the backend
-  TR_JUDGE_MODEL=gemini-3.8-flash-high python3 evals/judge_episodes.py
+  TR_JUDGE_MODEL=gemini-4-hydrogen-high python3 evals/judge_episodes.py
 
 What it does NOT do, stated plainly because a judge whose limits are unwritten
 gets over-trusted:
@@ -106,7 +106,7 @@ AGY_READ_ONLY_ARGS = ("--settings", '{"agentMode":""}')
 # Default is `auto`: whichever is actually available, agy first. A maintainer
 # who has neither is told both routes rather than one.
 BACKEND = os.environ.get("TR_JUDGE_BACKEND", "auto")
-DEFAULT_MODELS = {"anthropic": "claude-opus-5", "agy": "gemini-4-argon-high"}
+DEFAULT_MODELS = {"anthropic": "claude-opus-5", "agy": "gemini-4-neon-high"}
 MODEL = os.environ.get("TR_JUDGE_MODEL")  # resolved per backend in `resolve_backend`
 AGY_ATTEMPTS = 3
 AGY_TIMEOUT_SECONDS = 300
@@ -132,6 +132,27 @@ def _resolve_agy_path(configured=None, *, which=shutil.which):
 
 
 AGY_PATH = _resolve_agy_path(os.environ.get("TR_JUDGE_AGY_PATH"))
+
+
+def agy_models():
+    """The model ids `agy models` lists, in its order; empty when they cannot be read."""
+    try:
+        listed = subprocess.run([AGY_PATH, "models"], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [line.split("\t")[0] for line in listed.stdout.splitlines() if "\t" in line]
+
+
+def served_model(default, listed):
+    """``default`` while agy lists it, else the first Gemini it lists at the same effort tier.
+
+    agy drops model ids without notice and exits non-zero on one it no longer
+    serves, so a fixed default stops the judge the day it is retired.
+    """
+    if not listed or default in listed:
+        return default
+    tier = default.rsplit("-", 1)[1]
+    return next((m for m in listed if m.startswith("gemini-") and m.endswith(f"-{tier}")), default)
 
 # ── the rubric ───────────────────────────────────────────────────────────────
 #
@@ -315,7 +336,8 @@ def resolve_backend(name=BACKEND, available=None):
     the gate). Found by CI, which had neither backend and went red while the
     author's machine stayed green.
     """
-    available = installed_backends() if available is None else available
+    probing = available is None
+    available = installed_backends() if probing else available
     if name == "auto":
         # agy first: it needs no key, so on a machine that has both this is the
         # route that runs without further setup.
@@ -331,7 +353,14 @@ def resolve_backend(name=BACKEND, available=None):
                          f"{' or '.join(sorted(DEFAULT_MODELS))}, or leave it unset for auto")
     if not available[name]:
         raise SystemExit(f"TR_JUDGE_BACKEND={name} was requested but it is not installed here")
-    return name, MODEL or DEFAULT_MODELS[name]
+    model = MODEL or DEFAULT_MODELS[name]
+    if probing and name == "agy" and not MODEL:
+        served = served_model(model, agy_models())
+        if served != model:
+            print(f"agy no longer lists {model}; judging with {served}. Its verdicts are not "
+                  f"comparable with verdicts recorded under {model}.", file=sys.stderr)
+        model = served
+    return name, model
 
 
 # The one thing a JSON-mode API gives for free and a CLI cannot: a guaranteed
