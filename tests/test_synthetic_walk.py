@@ -94,6 +94,7 @@ def test_the_llm_synthetic_user_runs_the_cli_in_default_permission_mode():
     argv = seen["argv"]
     assert argv[argv.index("--settings") + 1] == '{"agentMode":""}'
     assert not {"--mode", "--dangerously-skip-permissions", "--add-dir"} & set(argv)
+    assert "--model" not in argv, "a fixed id fails the walk the day agy retires it"
     # One statement of the mode, two readers: the judge owns it, this file mirrors it.
     spec = importlib.util.spec_from_file_location(
         "judge_episodes_for_mode", ROOT / "evals" / "judge_episodes.py")
